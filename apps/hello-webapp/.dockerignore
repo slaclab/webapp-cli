@@ -1,0 +1,15 @@
+# Deploy artifacts — not needed inside the image
+.deploy/
+webapp.env
+Dockerfile
+.dockerignore
+
+# Local config/secrets
+config.json
+
+# VCS, caches, OS cruft
+.git
+__pycache__
+*.pyc
+.DS_Store
+.venv

@@ -60,8 +60,12 @@ INGRESS_HOST=                                             # optional; empty = no
 - [x] Steps 1–2 (standard image, app changes)
 - [x] Steps 3–5 (Kustomize base, `webapp render`, the CLI); old scripts,
       `config.sh` and `manifests/` removed; README rewritten
-- [ ] Step 6 (CI discovers apps, `validate-manifests.yml`)
-- [ ] Step 7 (move to `apps/`, second app)
+- [x] Step 6 (CI discovers apps, `validate-manifests.yml`). CI runs
+      `./webapp build` itself, so CI and `deploy` compute the same tag
+      (tagging with the pushed head commit could miss the commit `deploy`
+      looks for)
+- [x] Step 7 (move to `apps/`, `apps/hello-webapp` as the second app and
+      starting point for new ones)
 
 ## Steps
 

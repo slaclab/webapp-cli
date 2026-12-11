@@ -10,10 +10,12 @@
 #   status                 kubectl get deployment,pod,service,ingress + recent events
 #   logs [kubectl args]    kubectl logs, e.g. `logs -f`
 #   delete [--namespace]   delete the app's resources (and optionally its namespace)
+#   image                  print the IMAGE:TAG that build/deploy use
+#   list                   print every app dir under apps/ (no <app-dir> needed)
 #
 # Every command is printed before it runs. The image tag defaults to the
-# newest commit touching the app or the Dockerfile template (what CI built);
-# override with TAG=... ./webapp deploy <app-dir>.
+# newest commit touching the app or the Dockerfile template (CI tags images
+# the same way); override with TAG=... ./webapp deploy <app-dir>.
 
 set -euo pipefail
 
@@ -23,7 +25,7 @@ PLATFORM="${PLATFORM:-linux/amd64}"
 
 die() { echo "error: $*" >&2; exit 1; }
 run() { echo "==> $*"; "$@"; }
-usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-1}"; }
+usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-1}"; }
 
 relpath() { python3 -c 'import os, sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$1" "$2"; }
 
@@ -230,9 +232,22 @@ cmd_delete() {
   fi
 }
 
+cmd_image() {
+  echo "${IMAGE}:${TAG}"
+}
+
+cmd_list() {
+  local env
+  for env in "${ROOT}"/apps/*/webapp.env; do
+    [[ -f "${env}" ]] && echo "apps/$(basename "$(dirname "${env}")")"
+  done
+  return 0
+}
+
 cmd="${1:-}"
 case "${cmd}" in
-  build|render|deploy|diff|status|logs|delete) ;;
+  build|render|deploy|diff|status|logs|delete|image) ;;
+  list) cmd_list; exit ;;
   -h|--help) usage 0 ;;
   "") usage ;;
   *) die "unknown command: ${cmd}" ;;
