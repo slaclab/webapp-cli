@@ -167,20 +167,47 @@ tag ends in `-dirty`, and `deploy` picks up the same tag, so
 
 ## Add a different app
 
-1. Copy `apps/hello-webapp/` to `apps/<your-app>/` and replace `app.py`
-   and `pyproject.toml` with your app (run `uv lock` to refresh
-   `uv.lock`), following the container rules above.
-2. Edit `APP_NAME`, `NAMESPACE` and `IMAGE` in its `webapp.env`. See
-   `apps/program-calendar-api/webapp.env` for the optional settings.
-3. Commit and push. CI finds the new directory and builds its image. The
+1. Start from the example app:
+   ```bash
+   cp -r apps/hello-webapp apps/my-app
+   ```
+2. Replace `app.py` and `pyproject.toml` with your app, then refresh the
+   lock file with `uv lock` (`brew install uv` if you don't have it).
+   Your app has to:
+   - have a `GET /healthz` endpoint that returns 200
+   - read config and secret files from `$CONFIG_DIR`, not the current
+     folder
+   - be an ASGI app, `app:app` by default (set `APP_MODULE` in
+     `webapp.env` if it's named differently)
+3. Edit `APP_NAME`, `NAMESPACE` and `IMAGE` in `apps/my-app/webapp.env`.
+   Optional: `SECRET_FILES` (gitignored files to mount as a Secret) and
+   `INGRESS_HOST` (a URL). `apps/program-calendar-api/webapp.env` shows
+   every option.
+4. Optional local check:
+   ```bash
+   ./webapp render apps/my-app            # see apps/my-app/.deploy/rendered.yaml
+   ./webapp build apps/my-app --no-push   # build the image without pushing
+   ```
+5. Commit and push. CI finds the new folder and builds its image. The
    image carries an `org.opencontainers.image.source` label, so GHCR
    creates the new package already connected to this repo and CI is
    allowed to push to it.
-4. First time only: make the new GHCR package public (see Prereqs);
+6. First time only: make the new GHCR package public (see Prereqs);
    new packages start out private.
-5. `./webapp deploy apps/<your-app>`
+7. Deploy and open it:
+   ```bash
+   ./webapp deploy apps/my-app
+   ./webapp status apps/my-app
+   kubectl -n <namespace> port-forward svc/my-app 8080:80
+   ```
+   If port 8080 is already in use on your machine (often an old
+   port-forward), pick another local port, e.g. `8081:80`.
 
 No YAML to write and no CI to edit.
+
+**Non-Python apps:** add your own `Dockerfile` to the app folder; the
+CLI and CI use it instead of the template. Keep the same rules: listen
+on `$PORT` (8080), serve `/healthz`, and run as a non-root user.
 
 ## CI
 
