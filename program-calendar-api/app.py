@@ -15,6 +15,11 @@ logger = logging.getLogger('uvicorn.error')
 lcls_calendar_client = LCLSEventClient()
 app = FastAPI(root_path=lcls_calendar_client.config.get("rootPath", ""))
 
+@app.get("/healthz", include_in_schema=False)
+def healthz():
+    # Liveness/readiness probe target; must not depend on Google Calendar.
+    return {"status": "ok"}
+
 @app.get("/events/", response_model=List[Event])
 @app.get("/lcls/events/", response_model=List[Event])
 @app.get("/events.json", response_model=List[Event])

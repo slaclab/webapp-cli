@@ -14,6 +14,13 @@ from google_auth_oauthlib.flow import InstalledAppFlow
 
 logger = logging.getLogger('uvicorn.error')
 
+# Directory holding config.json, token.json and credentials.json.
+# The container image sets this to the Secret mount; local runs use the cwd.
+CONFIG_DIR = os.environ.get("CONFIG_DIR", ".")
+
+def config_path(filename):
+	return os.path.join(CONFIG_DIR, filename)
+
 class GoogleCalendarEvents:
 	"""
 	A base class for interfacing with a google calendar.
@@ -26,7 +33,7 @@ class GoogleCalendarEvents:
 		self.config = {}
 		self.event_cache = TTLCache(maxsize=256, ttl=300)
 		try:
-			with open("config.json", "r") as f:
+			with open(config_path("config.json"), "r") as f:
 				self.config = json.load(f)
 		except Exception as _:
 			pass
@@ -70,8 +77,11 @@ class GoogleCalendarEvents:
 		batch_results.extend(response.get('items', []))
 
 	def authenticate(self):
-		if os.path.exists("token.json"):
-			self.creds = Credentials.from_authorized_user_file("token.json", self.SCOPES)
+		token_path = config_path("token.json")
+		# Only load from disk once; afterwards keep the (possibly refreshed)
+		# credentials in memory, since the token file may be read-only.
+		if self.creds is None and os.path.exists(token_path):
+			self.creds = Credentials.from_authorized_user_file(token_path, self.SCOPES)
 		if not self.creds or not self.creds.valid:
 			if self.creds and self.creds.expired and self.creds.refresh_token:
 				r = Request(session=self.session)
@@ -80,10 +90,14 @@ class GoogleCalendarEvents:
 				except Exception as _:
 					logger.info(dir(r))	
 			else:
-				flow = InstalledAppFlow.from_client_secrets_file("credentials.json", self.SCOPES)
+				flow = InstalledAppFlow.from_client_secrets_file(config_path("credentials.json"), self.SCOPES)
 				self.creds = flow.run_local_server(port=0)
-			with open("token.json", "w") as token:
-				token.write(self.creds.to_json())
+			try:
+				with open(token_path, "w") as token:
+					token.write(self.creds.to_json())
+			except OSError as e:
+				# Read-only Secret mount in Kubernetes: keep the token in memory only.
+				logger.info(f"Could not save {token_path}: {e}")
 
 	def make_event_timetable(self, events, limit=None):
 		boundary_times = set([event.start for event in events])

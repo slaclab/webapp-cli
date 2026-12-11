@@ -13,8 +13,10 @@ set -euo pipefail
 cd "$(dirname "$0")"
 source ./config.sh
 
-echo "==> docker build -t ${IMAGE}:${TAG} ."
-docker build -t "${IMAGE}:${TAG}" .
+DOCKERFILE="../templates/docker/python-asgi.Dockerfile"
+
+echo "==> docker build -f ${DOCKERFILE} -t ${IMAGE}:${TAG} ."
+docker build -f "${DOCKERFILE}" -t "${IMAGE}:${TAG}" .
 
 echo "==> docker push ${IMAGE}:${TAG}"
 docker push "${IMAGE}:${TAG}"

@@ -1,6 +1,8 @@
 # Deploy artifacts — not needed inside the image
 *.sh
 manifests/
+.deploy/
+webapp.env
 Dockerfile
 .dockerignore
 

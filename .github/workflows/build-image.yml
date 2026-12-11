@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'program-calendar-api/**'
+      - 'templates/docker/**'
       - '.github/workflows/build-image.yml'
 
 jobs:
@@ -36,7 +37,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
         with:
           context: ./program-calendar-api
-          file: ./program-calendar-api/Dockerfile
+          file: ./templates/docker/python-asgi.Dockerfile
           push: true
           tags: |
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:dev
