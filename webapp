@@ -66,11 +66,27 @@ load_app() {
   SELECTOR="app.kubernetes.io/name=${APP_NAME}"
 }
 
+# This repo's URL (https form) from the git remote, or nothing.
+source_url() {
+  local url
+  url="$(git -C "${ROOT}" remote get-url origin 2>/dev/null)" || return 0
+  url="${url%.git}"
+  url="${url/#git@github.com:/https://github.com/}"
+  echo "${url}"
+}
+
 cmd_build() {
-  local dockerfile="${APP_DIR}/Dockerfile"
+  local dockerfile="${APP_DIR}/Dockerfile" labels=() source
   [[ -f "${dockerfile}" ]] || dockerfile="${TEMPLATES}/docker/python-asgi.Dockerfile"
 
-  run docker build --platform "${PLATFORM}" -f "${dockerfile}" -t "${IMAGE}:${TAG}" "${APP_DIR}"
+  # GHCR connects a new package to the repo named by this label, which is
+  # what lets CI's GITHUB_TOKEN push to it. Without it, the first push of a
+  # new app is denied.
+  source="$(source_url)"
+  [[ -n "${source}" ]] && labels=(--label "org.opencontainers.image.source=${source}")
+
+  run docker build --platform "${PLATFORM}" -f "${dockerfile}" \
+    "${labels[@]+"${labels[@]}"}" -t "${IMAGE}:${TAG}" "${APP_DIR}"
   if [[ "${1:-}" != "--no-push" ]]; then
     run docker push "${IMAGE}:${TAG}"
   fi

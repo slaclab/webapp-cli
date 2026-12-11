@@ -172,8 +172,12 @@ tag ends in `-dirty`, and `deploy` picks up the same tag, so
    `uv.lock`), following the container rules above.
 2. Edit `APP_NAME`, `NAMESPACE` and `IMAGE` in its `webapp.env`. See
    `apps/program-calendar-api/webapp.env` for the optional settings.
-3. Commit and push. CI finds the new directory and builds its image.
-4. First time only: make the new GHCR package public (see Prereqs).
+3. Commit and push. CI finds the new directory and builds its image. The
+   image carries an `org.opencontainers.image.source` label, so GHCR
+   creates the new package already connected to this repo and CI is
+   allowed to push to it.
+4. First time only: make the new GHCR package public (see Prereqs);
+   new packages start out private.
 5. `./webapp deploy apps/<your-app>`
 
 No YAML to write and no CI to edit.
