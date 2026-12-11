@@ -1,0 +1,12 @@
+# Generic base for a web app built from templates/docker/.
+#
+# Every resource is named "webapp" here. `./webapp render` generates an
+# overlay that renames them, sets the namespace, image, port, probes and
+# replicas from the app's webapp.env. Don't edit per-app values in here.
+
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - deployment.yaml
+  - service.yaml

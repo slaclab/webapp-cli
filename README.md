@@ -1,54 +1,69 @@
 # webapp-cli
 
-Deploy a simple web app to Kubernetes with a handful of shell scripts that
-each do one thing. Nothing is hidden: every script runs `kubectl` (or
-`docker`) and prints the command before executing it.
+Deploy a simple web app to Kubernetes with one small CLI. Each app
+describes itself in a `webapp.env` file; the Kubernetes manifests are
+generated from a shared, standard template and the image is built from a
+standard Dockerfile. Nothing is hidden: every command the CLI runs
+(`kubectl`, `docker`) is printed before it executes.
 
-The container image is built in CI (GitHub Actions) on every push to
-`main`, so day-to-day you only need the deploy / status / logs / delete
-scripts.
+The container image is built in CI (GitHub Actions) on every push, so
+day-to-day you only need `deploy` / `status` / `logs` / `delete`.
 
 ## What's here
 
 ```
+webapp                                 # the CLI (run ./webapp --help)
+templates/
+├── docker/python-asgi.Dockerfile      # standard image for Python ASGI apps
+└── k8s/
+    ├── base/                          # generic Deployment + Service, named "webapp"
+    └── components/ingress/            # optional Ingress
 .github/workflows/build-image.yml      # CI: builds + pushes the image
 program-calendar-api/
-├── config.sh                          # shared variables
-├── Dockerfile                         # how to build the image
-├── manifests/
-│   ├── namespace.yaml
-│   ├── deployment.yaml
-│   └── service.yaml
-├── app.py, base_events.py, …          # FastAPI source lives here too
+├── webapp.env                         # ← the only deploy file you edit
+├── app.py, base_events.py, …          # FastAPI source
 ├── facet/, lcls/, spear/, util/       # same
-├── pyproject.toml, requirements.txt   # same
-├── 1-build.sh                         # local build+push (optional; CI usually does this)
-├── 2-deploy.sh                        # kubectl apply (and optionally create a Secret)
-├── 3-status.sh                        # kubectl get
-├── 4-logs.sh                          # kubectl logs
-└── 5-delete.sh                        # kubectl delete
+└── pyproject.toml, uv.lock            # dependencies
 ```
-
-The FastAPI source lives alongside the Dockerfile so CI can build the
-image from a single checkout.
 
 ## How the pieces fit
 
 ```
-   push to main ──► GitHub Actions ──► ghcr.io/slaclab/program-calendar-api:dev
+   git push ──► GitHub Actions ──► ghcr.io/slaclab/program-calendar-api:<commit sha>
                                                      │
                                                      ▼
-   you run ./2-deploy.sh ──► kubectl apply ──► Pod pulls image
+   ./webapp deploy program-calendar-api
+     │  webapp.env + templates/k8s ──► .deploy/kustomization.yaml (generated)
+     │                             ──► .deploy/rendered.yaml      (what gets applied)
+     └─► kubectl apply ──► Pod pulls image
                                                      │
                                                      ▼
                                        kubectl port-forward ──► localhost:8080
 ```
 
+`.deploy/` is generated on every run and gitignored. Open
+`.deploy/rendered.yaml` to see exactly what was sent to the cluster.
+
+## The standard container
+
+`templates/docker/python-asgi.Dockerfile` works for any Python ASGI app
+(FastAPI, Starlette, …) that follows these rules:
+
+- dependencies in `uv.lock` + `pyproject.toml` (or `requirements.txt`)
+- an ASGI app named by `APP_MODULE` in `webapp.env` (default `app:app`)
+- a `GET /healthz` endpoint (used by the readiness/liveness probes)
+- config and secret files read from `$CONFIG_DIR` (`/app/config` in the
+  container), not the working directory
+
+The container runs as a non-root user with a read-only root filesystem
+and listens on `$PORT` (8080). An app that needs something different can
+ship its own `Dockerfile`; `./webapp build` uses it instead.
+
 ## Prereqs (for deploying)
 
 - `kubectl` configured for your cluster (we use SLAC `ad-accel-online-ml-dev`)
-- A green CI run on `main` so the image exists at
-  `ghcr.io/slaclab/program-calendar-api:dev`
+- `python3` (used to compute a relative path when rendering)
+- A green CI run for your latest commit to the app, so its image exists
 - First time only: the GHCR package set to **public** so the cluster can
   pull it. (github.com/orgs/slaclab/packages → package → Package settings
   → Change visibility → Public.)
@@ -63,17 +78,25 @@ For local image builds (optional, only if iterating faster than CI allows):
 # 1. Edit code, commit, push.
 git add program-calendar-api/app.py
 git commit -m "tweak events handler"
-git push origin main
-# → GitHub Actions builds and pushes ghcr.io/slaclab/program-calendar-api:dev
+git push
+# → GitHub Actions builds ghcr.io/slaclab/program-calendar-api:<sha>
 
-# 2. Deploy the new image to the cluster.
-cd program-calendar-api
-./2-deploy.sh
-./3-status.sh
+# 2. Deploy that image to the cluster.
+./webapp deploy program-calendar-api
+./webapp status program-calendar-api
 ```
 
-`imagePullPolicy: Always` on the Deployment makes the Pod re-pull the `dev`
-tag on each rollout, so the push → deploy loop works without changing tags.
+`deploy` uses the image tagged with the newest commit that touched the
+app (or the Dockerfile template), which is exactly what CI built, so
+you always know which code is running. Override it with
+`TAG=<tag> ./webapp deploy program-calendar-api`. Pushes to `main` also
+update the `:dev` tag.
+
+To preview changes before applying them:
+
+```bash
+./webapp diff program-calendar-api
+```
 
 ## Open it in a browser
 
@@ -82,18 +105,20 @@ kubectl -n program-calendar-dev port-forward svc/program-calendar-api 8080:80
 # then open http://127.0.0.1:8080/docs
 ```
 
+Or set `INGRESS_HOST` in `webapp.env` and re-deploy to get an Ingress.
+
 ## Logs
 
 ```bash
-./4-logs.sh          # last 200 lines
-./4-logs.sh -f       # follow
+./webapp logs program-calendar-api       # last 200 lines
+./webapp logs program-calendar-api -f    # follow
 ```
 
 ## Delete
 
 ```bash
-./5-delete.sh                # removes Deployment and Service (keeps namespace)
-./5-delete.sh --namespace    # also removes the namespace
+./webapp delete program-calendar-api               # removes the app (keeps namespace)
+./webapp delete program-calendar-api --namespace   # also removes the namespace
 ```
 
 ## Optional: Google Calendar credentials
@@ -105,27 +130,35 @@ without them.
 
 To enable live calendar data later:
 
-1. Place three files next to the scripts (all gitignored — never
-   committed):
+1. Place the files listed in `SECRET_FILES` in `program-calendar-api/`
+   (all gitignored — never committed):
    - `credentials.json` — OAuth client secret from Google Cloud Console
    - `token.json` — generated by running the app once locally and
      completing the OAuth browser consent
-   - `config.json` — optional runtime config (proxy URL, root path)
-2. Re-run `./2-deploy.sh`. It detects the files, creates/refreshes a
-   Kubernetes Secret named `app-secrets`, and the Pod picks up the mount
-   automatically (the volume is declared `optional: true` in
-   `manifests/deployment.yaml`).
+   - `config.json` — runtime config (proxy URL, root path)
+2. Re-run `./webapp deploy program-calendar-api`. It packs them into a
+   Secret mounted at `/app/config`. The Secret's name includes a hash of
+   its contents, so changing a file and re-deploying restarts the Pod
+   with the new values; old Secrets are cleaned up.
 
 ## Local build (bypass CI)
 
 ```bash
-./1-build.sh         # docker build + push to ghcr.io/slaclab/program-calendar-api:dev
+./webapp build program-calendar-api             # docker build + push
+./webapp build program-calendar-api --no-push   # just build
 ```
 
-Only useful if you want to test an uncommitted change before pushing.
+Builds for `linux/amd64` (the cluster's architecture) even on Apple
+Silicon; set `PLATFORM=...` to change that. With uncommitted changes the
+tag ends in `-dirty`, and `deploy` picks up the same tag, so
+`build` → `deploy` tests an uncommitted change.
 
-## Switch to a different app
+## Add a different app
 
-Copy `program-calendar-api/` to a new directory, replace the source with
-your app, edit `config.sh` and the three YAML files, and point
-`build-image.yml` at the new path. That's the whole porting process.
+1. Put the app's source in a new directory next to `program-calendar-api/`,
+   following the container rules above.
+2. Copy `program-calendar-api/webapp.env` and `.dockerignore` into it and
+   edit `APP_NAME`, `NAMESPACE`, `IMAGE` (and anything else that differs).
+3. Point `build-image.yml` at the new directory.
+
+No YAML to write: `./webapp deploy <dir>` generates it.

@@ -1,0 +1,8 @@
+# Optional Ingress, included by `./webapp render` when INGRESS_HOST is set.
+# Uses the cluster's default IngressClass.
+
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+  - ingress.yaml

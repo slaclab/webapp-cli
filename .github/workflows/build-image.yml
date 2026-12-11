@@ -1,8 +1,9 @@
 name: Build and push image
 
 on:
+  # Every branch gets an immutable :<sha> image (what ./webapp deploy uses);
+  # only main also moves :dev.
   push:
-    branches: [main]
     paths:
       - 'program-calendar-api/**'
       - 'templates/docker/**'
@@ -40,7 +41,7 @@ jobs:
           file: ./templates/docker/python-asgi.Dockerfile
           push: true
           tags: |
-            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:dev
             ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
+            ${{ github.ref == 'refs/heads/main' && format('{0}/{1}:dev', env.REGISTRY, env.IMAGE_NAME) || '' }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

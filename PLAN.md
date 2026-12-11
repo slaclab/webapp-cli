@@ -55,6 +55,14 @@ SECRET_FILES="credentials.json token.json config.json"   # optional
 INGRESS_HOST=                                             # optional; empty = no Ingress
 ```
 
+## Status
+
+- [x] Steps 1–2 (standard image, app changes)
+- [x] Steps 3–5 (Kustomize base, `webapp render`, the CLI); old scripts,
+      `config.sh` and `manifests/` removed; README rewritten
+- [ ] Step 6 (CI discovers apps, `validate-manifests.yml`)
+- [ ] Step 7 (move to `apps/`, second app)
+
 ## Steps
 
 ### 1. Standard container image (`templates/docker/python-asgi.Dockerfile`)
@@ -129,7 +137,12 @@ INGRESS_HOST=                                             # optional; empty = no
 ## Decisions
 - **Kustomize over Helm.** Matches the tutorial ("the YAML you see is
   the YAML that gets applied") and needs no new tools.
-- **Committed output.** Commit `.deploy/kustomization.yaml` (ArgoCD can
-  render it directly later); gitignore `.deploy/rendered.yaml`.
+- **Generated output is not committed.** All of `.deploy/` is gitignored:
+  `kustomization.yaml` depends on local state (the image tag and which
+  secret files are present) and `rendered.yaml` contains Secret data.
+  An ArgoCD move would need CI to write the tag into git instead.
+- **CI builds every branch** with an immutable `:<sha>` tag; only `main`
+  moves `:dev`. `deploy` defaults to the newest commit touching the app
+  or the Dockerfile template, so a pushed branch is deployable as-is.
 - **Shared Dockerfile template**, not a pre-built shared base image
   (avoids maintaining a second image).
