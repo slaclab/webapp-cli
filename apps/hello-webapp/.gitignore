@@ -1,0 +1,5 @@
+# Secret files listed in webapp.env's SECRET_FILES; never commit them.
+config.json
+
+__pycache__
+.venv

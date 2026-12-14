@@ -11,6 +11,9 @@ day-to-day you only need `deploy` / `status` / `logs` / `delete`. The
 examples below use `apps/program-calendar-api`; any app under `apps/`
 works the same way.
 
+New here? [TUTORIAL.md](TUTORIAL.md) walks through deploying both apps,
+adding a new one, Secrets, and cleaning up.
+
 ## What's here
 
 ```

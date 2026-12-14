@@ -32,9 +32,11 @@ usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-1}"; }
 relpath() { python3 -c 'import os, sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$1" "$2"; }
 
 # The commit CI last built an image for. "-dirty" flags uncommitted changes,
-# whose image only exists if you ran `./webapp build` yourself.
+# whose image only exists if you ran `./webapp build` yourself. webapp.env
+# isn't part of the image (.dockerignore), so editing deploy settings
+# doesn't need a new build.
 default_tag() {
-  local paths=("${APP_DIR}" "${TEMPLATES}/docker")
+  local paths=("${APP_DIR}" "${TEMPLATES}/docker" ":(exclude)${APP_DIR}/webapp.env")
   local sha
   sha="$(git -C "${ROOT}" log -1 --format=%H -- "${paths[@]}")"
   [[ -n "${sha}" ]] || die "no commits touch ${APP_DIR}; set TAG=..."
