@@ -5,7 +5,9 @@
 #
 #   build [--no-push]      docker build (+ push) with the app's Dockerfile or the standard one
 #   render                 generate <app-dir>/.deploy/kustomization.yaml and rendered.yaml
-#   deploy                 render, kubectl apply, wait for the rollout
+#   deploy [--allow-missing-secrets]
+#                          render, kubectl apply, wait for the rollout; fails if a
+#                          SECRET_FILES file is missing, unless the flag is given
 #   diff                   render, kubectl diff against what's running
 #   status                 kubectl get deployment,pod,service,ingress + recent events
 #   logs [kubectl args]    kubectl logs, e.g. `logs -f`
@@ -25,7 +27,7 @@ PLATFORM="${PLATFORM:-linux/amd64}"
 
 die() { echo "error: $*" >&2; exit 1; }
 run() { echo "==> $*"; "$@"; }
-usage() { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-1}"; }
+usage() { sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-1}"; }
 
 relpath() { python3 -c 'import os, sys; print(os.path.relpath(sys.argv[1], sys.argv[2]))' "$1" "$2"; }
 
@@ -64,6 +66,15 @@ load_app() {
   DEPLOY_DIR="${APP_DIR}/.deploy"
   RENDERED="${DEPLOY_DIR}/rendered.yaml"
   SELECTOR="app.kubernetes.io/name=${APP_NAME}"
+
+  # SECRETS: files that go into the app's Secret. MISSING_SECRETS: the ones
+  # listed in SECRET_FILES that aren't in the app dir (e.g. a fresh clone).
+  local f
+  SECRETS=() MISSING_SECRETS=()
+  read -ra SECRETS <<< "${SECRET_FILES}"
+  for f in "${SECRETS[@]+"${SECRETS[@]}"}"; do
+    [[ -f "${APP_DIR}/${f}" ]] || MISSING_SECRETS+=("${f}")
+  done
 }
 
 # This repo's URL (https form) from the git remote, or nothing.
@@ -93,16 +104,15 @@ cmd_build() {
 }
 
 cmd_render() {
-  local k8s secrets=() missing=() f
+  local k8s secrets=() f
   k8s="$(relpath "${TEMPLATES}/k8s" "${DEPLOY_DIR}")"
 
-  read -ra secrets <<< "${SECRET_FILES}"
-  for f in "${secrets[@]+"${secrets[@]}"}"; do
-    [[ -f "${APP_DIR}/${f}" ]] || missing+=("${f}")
-  done
-  if [[ ${#missing[@]} -gt 0 ]]; then
-    echo "==> skipping Secret: missing ${missing[*]} in ${APP_DIR}"
-    secrets=()
+  # A partial Secret would be worse than none, so it's all or nothing.
+  # `deploy` refuses to get here with files missing unless told to.
+  if [[ ${#MISSING_SECRETS[@]} -eq 0 ]]; then
+    secrets=("${SECRETS[@]+"${SECRETS[@]}"}")
+  else
+    echo "==> warning: rendering without the Secret; missing ${MISSING_SECRETS[*]} in ${APP_DIR}"
   fi
 
   mkdir -p "${DEPLOY_DIR}"
@@ -196,18 +206,43 @@ rendered_secrets() {
   awk '/^---$/ {s=0} /^kind: Secret$/ {s=1} s && /^  name: / {print $2; s=0}' "${RENDERED}"
 }
 
-# Each change to the secret files creates a new hashed Secret; drop the rest.
+# Each change to the secret files creates a new hashed Secret. After a
+# rollout onto a new one, delete this app's older generated Secrets. Does
+# nothing if this deploy carried no Secret, and never touches Secrets that
+# ./webapp didn't generate (<app>-secrets-<hash>).
 prune_secrets() {
-  local keep s
+  local keep s name
   keep="$(rendered_secrets)"
+  [[ -n "${keep}" ]] || return 0
   for s in $(kubectl -n "${NAMESPACE}" get secret -l "${SELECTOR}" -o name); do
-    if ! grep -qx "${s#secret/}" <<< "${keep}"; then
+    name="${s#secret/}"
+    [[ "${name}" == "${APP_NAME}-secrets-"* ]] || continue
+    if ! grep -qx "${name}" <<< "${keep}"; then
       run kubectl -n "${NAMESPACE}" delete "${s}"
     fi
   done
 }
 
 cmd_deploy() {
+  local allow_missing=""
+  case "${1:-}" in
+    --allow-missing-secrets) allow_missing=1 ;;
+    "") ;;
+    *) die "unknown deploy option: $1" ;;
+  esac
+
+  # Deploying without the files would drop the Secret mount from the
+  # running app, so a fresh clone must not do that by accident.
+  if [[ ${#MISSING_SECRETS[@]} -gt 0 ]]; then
+    if [[ -z "${allow_missing}" ]]; then
+      die "missing ${MISSING_SECRETS[*]} in ${APP_DIR} (listed in SECRET_FILES).
+  Deploying without them would remove the Secret from the running app.
+  Add the files and re-run, or pass --allow-missing-secrets to deploy
+  without a Secret on purpose (Secrets already in the cluster are kept)."
+    fi
+    echo "warning: deploying without a Secret (--allow-missing-secrets): none of ${SECRETS[*]} will be mounted"
+  fi
+
   if [[ "${TAG}" == *-dirty ]]; then
     echo "warning: uncommitted changes; ${IMAGE}:${TAG} only exists if you ran ./webapp build"
   fi
