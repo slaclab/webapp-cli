@@ -51,18 +51,6 @@ jobs:
         with:
           fetch-depth: 0   # ./webapp computes the tag from git history
 
-      # Docker Hub rate limits anonymous pulls by IP, and runner IPs are
-      # shared. Pull Docker Hub images (the python base) through Google's
-      # mirror; Docker falls back to Docker Hub if the mirror misses.
-      - name: Pull Docker Hub images through mirror.gcr.io
-        run: |
-          f=/etc/docker/daemon.json
-          [ -s "$f" ] || echo '{}' | sudo tee "$f" > /dev/null
-          jq '. + {"registry-mirrors": ["https://mirror.gcr.io"]}' "$f" | sudo tee "$f.new" > /dev/null
-          sudo mv "$f.new" "$f"
-          sudo systemctl restart docker
-          docker info --format '{{.RegistryConfig.Mirrors}}'
-
       - name: Log in to GHCR
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550  # v4.8.0
         with:
